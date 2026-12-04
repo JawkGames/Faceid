@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yüz Tanıma</title>
+<style>
+:root{--bg:#101215;--panel:#1a1d22;--ink:#eef0f3;--mut:#9aa1ab;--acc:#ff5a1f;--ok:#2ecc71;--bad:#e74c3c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;gap:8px;padding:10px;flex-wrap:wrap;align-items:center}
+header h1{font-size:18px;margin:0 12px 0 4px}
+.tab{background:var(--panel);color:var(--ink);border:1px solid #2a2f36;border-radius:10px;padding:10px 16px;font-size:16px;min-height:44px;cursor:pointer}
+.tab.on{background:var(--acc);border-color:var(--acc);color:#fff}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;padding:0 10px 10px}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr)}}
+.cam{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:4/3}
+.cam video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block}
+.cam canvas{position:absolute;inset:0;width:100%;height:100%}
+.guide{position:absolute;left:0;right:0;bottom:0;padding:14px;background:linear-gradient(transparent,rgba(0,0,0,.85));font-size:20px;font-weight:600;text-align:center}
+.side{background:var(--panel);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.side h2{font-size:16px;margin:0;color:var(--mut);font-weight:600}
+input{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid #2f353d;background:#0f1114;color:var(--ink)}
+button.b{font-size:16px;min-height:44px;padding:10px 14px;border-radius:10px;border:0;background:var(--acc);color:#fff;cursor:pointer;font-weight:600}
+button.b.sec{background:#2a2f36}
+button.b:disabled{opacity:.45;cursor:default}
+.steps{display:flex;gap:6px;flex-wrap:wrap}
+.st{flex:1 1 56px;text-align:center;font-size:13px;padding:8px 4px;border-radius:8px;background:#0f1114;color:var(--mut)}
+.st.now{outline:2px solid var(--acc);color:var(--ink)}
+.st.done{background:var(--ok);color:#06210f}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto}
+li{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#0f1114;padding:8px 10px;border-radius:8px}
+li small{color:var(--mut)}
+.x{background:none;border:0;color:var(--bad);font-size:15px;cursor:pointer;min-height:36px;padding:0 8px}
+.msg{font-size:14px;color:var(--mut)}
+.hide{display:none!important}
+#load{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;z-index:9;text-align:center;padding:20px}
+.bar{width:260px;height:8px;background:#2a2f36;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:8}
+.modal div{background:var(--panel);padding:20px;border-radius:14px;max-width:320px;display:flex;flex-direction:column;gap:12px}
+</style>
+</head>
+<body>
+<div id="load"><div id="loadTxt">Modeller yükleniyor…</div><div class="bar"><i id="loadBar"></i></div></div>
+
+<header>
+  <h1>Yüz Tanıma</h1>
+  <button class="tab on" data-m="tani">Tanıma</button>
+  <button class="tab" data-m="kayit">Kayıt</button>
+  <button class="tab" data-m="kisi">Kişiler</button>
+</header>
+
+<main>
+  <div class="cam">
+    <video id="vid" autoplay muted playsinline></video>
+    <canvas id="cv"></canvas>
+    <div class="guide hide" id="guide"></div>
+  </div>
+
+  <div class="side">
+    <!-- TANIMA -->
+    <section id="p-tani">
+      <h2>Görülenler (işlem kaydı)</h2>
+      <p class="msg" id="taniMsg">Kameraya bakın.</p>
+      <ul id="log"></ul>
+    </section>
+
+    <!-- KAYIT -->
+    <section id="p-kayit" class="hide" style="display:flex;flex-direction:column;gap:12px">
+      <h2>Yeni kişi kaydı</h2>
+      <input id="ad" placeholder="Ad Soyad" autocomplete="off">
+      <div class="steps" id="steps"></div>
+      <button class="b" id="basla">Kaydı başlat</button>
+      <button class="b sec hide" id="iptal">İptal</button>
+      <p class="msg" id="kayitMsg">Yüzünüz ekranın ortasında, iyi ışıkta olsun.</p>
+    </section>
+
+    <!-- KİŞİLER -->
+    <section id="p-kisi" class="hide" style="display:flex;flex-direction:column;gap:12px">
+      <h2>Kayıtlı kişiler</h2>
+      <ul id="kisiler"></ul>
+      <button class="b sec" id="tumSil">Tümünü sil</button>
+    </section>
+  </div>
+</main>
+
+<div class="modal hide" id="modal"><div><span id="mTxt"></span><button class="b" id="mEvet">Evet</button><button class="b sec" id="mHayir">Vazgeç</button></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
+<script>
+{
+const MODEL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model/';
+const ESIK = 0.5;            // tanıma eşiği (küçük = daha katı)
+const LOG_ARALIK = 10000;    // aynı kişi için işlem tekrar süresi (ms)
+const KEY = 'yuzKayitlari';
+
+// Kayıt adımları: her biri poz kontrolü yapan veri tanımı
+const ADIMLAR = [
+  {ad:'Düz',   yazi:'Kameraya düz bakın',        ok:p=>Math.abs(p.yaw)<0.12},
+  {ad:'Yan 1', yazi:'Başınızı bir yana çevirin', ok:p=>Math.abs(p.yaw)>0.22, kaydet:(p,s)=>s.yon=Math.sign(p.yaw)},
+  {ad:'Yan 2', yazi:'Şimdi diğer yana çevirin',  ok:(p,s)=>Math.abs(p.yaw)>0.22 && Math.sign(p.yaw)===-s.yon},
+  {ad:'Yukarı',yazi:'Hafif yukarı bakın',        ok:(p,s)=>p.pitch<s.pitch0-0.07 && Math.abs(p.yaw)<0.2},
+  {ad:'Aşağı', yazi:'Hafif aşağı bakın',         ok:(p,s)=>p.pitch>s.pitch0+0.07 && Math.abs(p.yaw)<0.2},
+];
+const KARE_ADIM = 2;
+
+const $ = id => document.getElementById(id);
+const vid = $('vid'), cv = $('cv'), ctx = cv.getContext('2d');
+let mod = 'tani', kisiler = yukle(), matcher = null, sonGorulme = {}, kayit = null;
+
+function yukle(){ try{ return JSON.parse(localStorage.getItem(KEY)) || []; }catch(e){ return []; } }
+function sakla(){ try{ localStorage.setItem(KEY, JSON.stringify(kisiler)); }catch(e){} matcherKur(); kisiCiz(); }
+function matcherKur(){
+  matcher = kisiler.length ? new faceapi.FaceMatcher(
+    kisiler.map(k => new faceapi.LabeledFaceDescriptors(k.ad, k.v.map(a => new Float32Array(a)))), ESIK) : null;
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const saat = () => new Date().toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+function onay(txt, fn){
+  $('mTxt').textContent = txt; $('modal').classList.remove('hide');
+  $('mEvet').onclick = () => { $('modal').classList.add('hide'); fn(); };
+  $('mHayir').onclick = () => $('modal').classList.add('hide');
+}
+
+// --- Baş pozu (landmark'lardan) ---
+function poz(lm){
+  const p = lm.positions, ort = a => a.reduce((s,i)=>({x:s.x+p[i].x/a.length, y:s.y+p[i].y/a.length}),{x:0,y:0});
+  const sg = ort([36,37,38,39,40,41]), sd = ort([42,43,44,45,46,47]), burun = p[30], agiz = ort([48,54]);
+  const gm = {x:(sg.x+sd.x)/2, y:(sg.y+sd.y)/2}, gMes = Math.hypot(sd.x-sg.x, sd.y-sg.y);
+  return { yaw:(burun.x-gm.x)/gMes, pitch:(burun.y-gm.y)/(agiz.y-gm.y) };
+}
+
+// --- Çizim (video aynalı, kutuyu aynalı konuma çiz) ---
+function boyutla(){
+  const r = cv.getBoundingClientRect(); cv.width = r.width; cv.height = r.height;
+}
+function kutu(box, renk, yazi){
+  const vw = vid.videoWidth, vh = vid.videoHeight, W = cv.width, H = cv.height;
+  const s = Math.max(W/vw, H/vh), ox = (W - vw*s)/2, oy = (H - vh*s)/2;
+  const x = W - (box.x*s + ox) - box.width*s, y = box.y*s + oy, w = box.width*s, h = box.height*s;
+  ctx.lineWidth = 3; ctx.strokeStyle = renk; ctx.strokeRect(x, y, w, h);
+  if (yazi){
+    ctx.font = '600 18px system-ui'; const tw = ctx.measureText(yazi).width + 14;
+    ctx.fillStyle = renk; ctx.fillRect(x, y-28, tw, 28);
+    ctx.fillStyle = '#fff'; ctx.fillText(yazi, x+7, y-8);
+  }
+}
+
+// --- Ana döngü ---
+const OPT = () => new faceapi.TinyFaceDetectorOptions({inputSize:320, scoreThreshold:0.5});
+async function dongu(){
+  if (vid.readyState >= 2){
+    if (cv.width !== cv.clientWidth) boyutla();
+    ctx.clearRect(0,0,cv.width,cv.height);
+    try{
+      if (mod === 'kayit' && kayit) await kayitAdim();
+      else if (mod === 'tani') await tani();
+    }catch(e){ console.log(e); }
+  }
+  requestAnimationFrame(dongu);
+}
+
+async function tani(){
+  const sonuc = await faceapi.detectAllFaces(vid, OPT()).withFaceLandmarks().withFaceDescriptors();
+  if (!sonuc.length){ $('taniMsg').textContent = 'Yüz yok.'; return; }
+  $('taniMsg').textContent = sonuc.length + ' yüz görülüyor.';
+  for (const r of sonuc){
+    const m = matcher ? matcher.findBestMatch(r.descriptor) : null;
+    const bilinen = m && m.label !== 'unknown';
+    kutu(r.detection.box, bilinen ? '#2ecc71' : '#e74c3c',
+      bilinen ? `${m.label} %${Math.round((1-m.distance)*100)}` : 'Tanınmadı');
+    if (bilinen) islem(m.label);
+  }
+}
+
+// Tanınınca yapılacak işlem (şimdilik listeye yazar)
+function islem(ad){
+  const t = Date.now();
+  if (sonGorulme[ad] && t - sonGorulme[ad] < LOG_ARALIK) return;
+  sonGorulme[ad] = t;
+  const li = document.createElement('li');
+  li.innerHTML = `<span>${esc(ad)}</span><small>${saat()}</small>`;
+  $('log').prepend(li);
+}
+
+// --- Kayıt ---
+function adimCiz(){
+  $('steps').innerHTML = ADIMLAR.map((a,i)=>`<div class="st ${kayit && i<kayit.i?'done':''} ${kayit && i===kayit.i?'now':''}">${a.ad}</div>`).join('');
+}
+function kayitBasla(){
+  const ad = $('ad').value.trim();
+  if (!ad){ $('kayitMsg').textContent = 'Önce ad yazın.'; return; }
+  const var_ = kisiler.find(k => k.ad.toLowerCase() === ad.toLowerCase());
+  const go = () => {
+    kayit = {ad, i:0, n:0, v:[], s:{}, son:0};
+    $('basla').classList.add('hide'); $('iptal').classList.remove('hide'); $('ad').disabled = true;
+    $('guide').classList.remove('hide'); adimCiz();
+  };
+  if (var_) onay(`"${ad}" zaten kayıtlı. Yeni kareler eklensin mi?`, go); else go();
+}
+function kayitBitir(mesaj){
+  kayit = null; $('basla').classList.remove('hide'); $('iptal').classList.add('hide');
+  $('ad').disabled = false; $('guide').classList.add('hide'); $('kayitMsg').textContent = mesaj; adimCiz();
+}
+async function kayitAdim(){
+  const r = await faceapi.detectSingleFace(vid, OPT()).withFaceLandmarks().withFaceDescriptor();
+  if (!kayit) return;
+  const a = ADIMLAR[kayit.i];
+  if (!r){ $('guide').textContent = 'Yüz görünmüyor'; return; }
+  if (r.detection.score < 0.7){ kutu(r.detection.box,'#e67e22'); $('guide').textContent = 'Daha net / aydınlık olun'; return; }
+  const p = poz(r.landmarks), uygun = a.ok(p, kayit.s);
+  kutu(r.detection.box, uygun ? '#2ecc71' : '#ff5a1f');
+  $('guide').textContent = `${a.yazi} (${kayit.n}/${KARE_ADIM})`;
+  if (!uygun || Date.now() - kayit.son < 350) return;
+  if (kayit.i === 0) kayit.s.pitch0 = kayit.s.pitch0 == null ? p.pitch : (kayit.s.pitch0 + p.pitch)/2;
+  if (a.kaydet && kayit.n === 0) a.kaydet(p, kayit.s);
+  kayit.v.push(Array.from(r.descriptor)); kayit.n++; kayit.son = Date.now();
+  if (kayit.n >= KARE_ADIM){
+    kayit.i++; kayit.n = 0; adimCiz();
+    if (kayit.i >= ADIMLAR.length){
+      const k = kisiler.find(x => x.ad.toLowerCase() === kayit.ad.toLowerCase());
+      if (k) k.v.push(...kayit.v); else kisiler.push({ad:kayit.ad, v:kayit.v, t:new Date().toLocaleDateString('tr-TR')});
+      sakla(); $('ad').value = ''; kayitBitir(`✔ ${kayit.ad} kaydedildi.`);
+    }
+  }
+}
+
+// --- Kişiler ---
+function kisiCiz(){
+  $('kisiler').innerHTML = kisiler.length ? kisiler.map((k,i)=>
+    `<li><span>${esc(k.ad)} <small>${k.v.length} kare</small></span><button class="x" data-i="${i}">Sil</button></li>`).join('')
+    : '<li><small>Henüz kayıt yok.</small></li>';
+}
+$('kisiler').addEventListener('click', e => {
+  const i = e.target.dataset.i; if (i == null) return;
+  onay(`${kisiler[i].ad} silinsin mi?`, () => { kisiler.splice(i,1); sakla(); });
+});
+$('tumSil').onclick = () => kisiler.length && onay('Tüm kişiler silinsin mi?', () => { kisiler = []; sakla(); });
+
+// --- Sekmeler ---
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  if (kayit) kayitBitir('Kayıt iptal edildi.');
+  mod = b.dataset.m;
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+  ['tani','kayit','kisi'].forEach(m => $('p-'+m).classList.toggle('hide', m !== mod));
+  ctx.clearRect(0,0,cv.width,cv.height);
+});
+$('basla').onclick = kayitBasla;
+$('iptal').onclick = () => kayitBitir('Kayıt iptal edildi.');
+window.addEventListener('resize', boyutla);
+
+// --- Başlat ---
+(async () => {
+  try{
+    const nets = [faceapi.nets.tinyFaceDetector, faceapi.nets.faceLandmark68Net, faceapi.nets.faceRecognitionNet];
+    for (let i=0;i<nets.length;i++){ await nets[i].loadFromUri(MODEL); $('loadBar').style.width = ((i+1)/(nets.length+1)*100)+'%'; }
+    $('loadTxt').textContent = 'Kamera açılıyor…';
+    vid.srcObject = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}}, audio:false});
+    await vid.play();
+    $('loadBar').style.width = '100%';
+    $('load').remove();
+    matcherKur(); kisiCiz(); adimCiz(); boyutla(); dongu();
+  }catch(e){
+    $('loadTxt').textContent = 'Hata: ' + (e.name === 'NotAllowedError' ? 'Kamera izni verilmedi.' : e.message);
+  }
+})();
+}
+</script>
+</body>
+</html>
